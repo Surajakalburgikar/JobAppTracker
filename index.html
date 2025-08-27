@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Job Application Tracker</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--muted:#9aa4bf;--accent:#60a5fa;--ok:#34d399;--danger:#fb7185}
+    *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,Helvetica,Arial}
+    body{margin:0;background:linear-gradient(180deg,#071023 0%, #081429 100%);color:#e6eef8;padding:20px}
+    .container{max-width:1100px;margin:0 auto}
+    header{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .card{background:var(--card);padding:16px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,.6)}
+    form{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.04);background:transparent;color:inherit}
+    textarea{min-height:70px;resize:vertical}
+    .full{grid-column:1/-1}
+    .actions{display:flex;gap:8px;align-items:center}
+    button{padding:8px 12px;border-radius:10px;border:0;cursor:pointer}
+    .btn-primary{background:var(--accent);color:#04213b}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,.06);color:var(--muted)}
+    .controls{display:flex;gap:8px;align-items:center}
+    .list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:16px}
+
+    .app-card{padding:12px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border:1px solid rgba(255,255,255,0.03)}
+    .app-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .meta{font-size:13px;color:var(--muted)}
+    .tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .tag{font-size:12px;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.03)}
+    .status{padding:6px 8px;border-radius:8px;font-weight:600}
+    .status.applied{background:rgba(96,165,250,.12);color:var(--accent)}
+    .status.interview{background:rgba(52,211,153,.08);color:var(--ok)}
+    .status.rejected{background:rgba(251,113,133,.06);color:var(--danger)}
+    .small{font-size:12px;color:var(--muted)}
+
+    .top-controls{display:flex;gap:8px;align-items:center}
+    .search{padding:8px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.04);background:transparent;color:inherit}
+
+    footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px}
+
+    @media (max-width:720px){form{grid-template-columns:1fr} .top-controls{flex-direction:column;align-items:stretch}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Job Application Tracker</h1>
+        <div class="small">Manage your applications — saved locally in your browser.</div>
+      </div>
+      <div class="top-controls">
+        <input id="search" class="search" placeholder="Search company, role or notes" />
+        <select id="filterStatus" style="padding:8px;border-radius:8px;background:transparent;color:inherit;border:1px solid rgba(255,255,255,.04)">
+          <option value="all">All Statuses</option>
+          <option value="applied">Applied</option>
+          <option value="interview">Interview</option>
+          <option value="offer">Offer</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <button id="exportCsv" class="btn-ghost">Export CSV</button>
+        <button id="importCsvBtn" class="btn-ghost">Import CSV</button>
+        <input id="importCsv" type="file" accept="text/csv" style="display:none" />
+      </div>
+    </header>
+
+    <section class="card">
+      <form id="appForm">
+        <div>
+          <label for="company">Company</label>
+          <input id="company" required />
+        </div>
+        <div>
+          <label for="role">Role / Position</label>
+          <input id="role" required />
+        </div>
+        <div>
+          <label for="link">Job Link</label>
+          <input id="link" placeholder="optional" />
+        </div>
+        <div>
+          <label for="appliedDate">Applied Date</label>
+          <input id="appliedDate" type="date" />
+        </div>
+        <div>
+          <label for="deadline">Deadline / Follow-up</label>
+          <input id="deadline" type="date" />
+        </div>
+        <div>
+          <label for="status">Status</label>
+          <select id="status">
+            <option value="applied">Applied</option>
+            <option value="interview">Interview</option>
+            <option value="offer">Offer</option>
+            <option value="rejected">Rejected</option>
+          </select>
+        </div>
+        <div class="full">
+          <label for="notes">Notes</label>
+          <textarea id="notes" placeholder="Add interview rounds, contact person, reminders..."></textarea>
+        </div>
+        <div class="full actions">
+          <button type="submit" class="btn-primary">Save Application</button>
+          <button type="button" id="clearBtn" class="btn-ghost">Clear Form</button>
+          <button type="button" id="clearAll" class="btn-ghost">Clear All Data</button>
+        </div>
+      </form>
+
+      <div id="list" class="list" aria-live="polite"></div>
+    </section>
+
+    <footer class="small">Stored locally in your browser. Export CSV to backup. To deploy with Streamlit, use the provided `streamlit_app.py`.</footer>
+  </div>
+
+  <script>
+  /* ---------- App logic (LocalStorage) ---------- */
+  const STORAGE_KEY = 'jobTrackerData'
+
+  function uid(){return Date.now().toString(36) + Math.random().toString(36).slice(2,8)}
+
+  function readData(){
+    try{const raw=localStorage.getItem(STORAGE_KEY); return raw?JSON.parse(raw):[] }catch(e){console.error(e);return[]}
+  }
+  function saveData(arr){localStorage.setItem(STORAGE_KEY, JSON.stringify(arr))}
+
+  // Render
+  const listEl = document.getElementById('list')
+  const form = document.getElementById('appForm')
+  const search = document.getElementById('search')
+  const filterStatus = document.getElementById('filterStatus')
+  const exportBtn = document.getElementById('exportCsv')
+  const importBtn = document.getElementById('importCsv')
+  const importBtnTrigger = document.getElementById('importCsvBtn')
+  const clearAllBtn = document.getElementById('clearAll')
+
+  let editingId = null
+
+  function formatDate(d){ if(!d) return '' ; const dt = new Date(d); return dt.toLocaleDateString() }
+
+  function render(){
+    const q = search.value.trim().toLowerCase()
+    const statusFilter = filterStatus.value
+    const data = readData().slice().sort((a,b)=> new Date(b.appliedDate||0)- new Date(a.appliedDate||0))
+    const filtered = data.filter(item=>{
+      if(statusFilter!=='all' && item.status!==statusFilter) return false
+      if(!q) return true
+      const hay = (item.company+' '+item.role+' '+(item.notes||'')).toLowerCase()
+      return hay.includes(q)
+    })
+
+    listEl.innerHTML = ''
+    if(filtered.length===0){ listEl.innerHTML = '<div class="small">No applications yet — add one using the form above.</div>'; return }
+
+    filtered.forEach(it=>{
+      const el = document.createElement('div'); el.className='app-card'
+      el.innerHTML = `
+        <div class="app-row">
+          <div>
+            <div style="font-weight:700">${escapeHtml(it.company)}</div>
+            <div class="meta">${escapeHtml(it.role)} • <span class="small">Applied: ${formatDate(it.appliedDate)}</span></div>
+          </div>
+          <div style="text-align:right">
+            <div class="status ${it.status}">${capitalize(it.status)}</div>
+            <div class="small">Deadline: ${formatDate(it.deadline)}</div>
+          </div>
+        </div>
+        <div class="tags">
+          ${it.link?`<a class="tag" href="${escapeAttr(it.link)}" target="_blank">Open Job Link</a>`:''}
+          <div class="tag">Added: ${new Date(it.createdAt).toLocaleString()}</div>
+        </div>
+        <div style="margin-top:10px" class="small">${escapeHtml(it.notes||'—')}</div>
+        <div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end">
+          <button class="btn-ghost" data-edit="${it.id}">Edit</button>
+          <button class="btn-ghost" data-copy="${it.id}">Duplicate</button>
+          <button class="btn-ghost" data-delete="${it.id}">Delete</button>
+        </div>
+      `
+      listEl.appendChild(el)
+    })
+  }
+
+  function capitalize(s){return s? (s[0].toUpperCase()+s.slice(1)) : ''}
+
+  function escapeHtml(s){ if(!s) return ''; return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') }
+  function escapeAttr(s){ if(!s) return ''; return s.replace(/"/g,'&quot;') }
+
+  form.addEventListener('submit', e=>{
+    e.preventDefault();
+    const company = document.getElementById('company').value.trim()
+    const role = document.getElementById('role').value.trim()
+    const link = document.getElementById('link').value.trim()
+    const appliedDate = document.getElementById('appliedDate').value
+    const deadline = document.getElementById('deadline').value
+    const status = document.getElementById('status').value
+    const notes = document.getElementById('notes').value.trim()
+
+    if(!company||!role) return alert('Company and Role are required')
+
+    const data = readData()
+    if(editingId){
+      const idx = data.findIndex(x=>x.id===editingId)
+      if(idx>-1){
+        data[idx] = {...data[idx],company,role,link,appliedDate,deadline,status,notes,updatedAt: new Date().toISOString()}
+        saveData(data)
+        editingId=null
+      }
+    } else {
+      const item = {id:uid(),company,role,link,appliedDate,deadline,status,notes,createdAt:new Date().toISOString()}
+      data.push(item); saveData(data)
+    }
+
+    form.reset(); render()
+  })
+
+  document.getElementById('clearBtn').addEventListener('click', ()=>{ form.reset(); editingId=null })
+
+  // List actions
+  listEl.addEventListener('click', e=>{
+    const edit = e.target.closest('[data-edit]')?.dataset?.edit
+    const del = e.target.closest('[data-delete]')?.dataset?.delete
+    const dup = e.target.closest('[data-copy]')?.dataset?.copy
+    if(edit) startEdit(edit)
+    if(del) doDelete(del)
+    if(dup) doDuplicate(dup)
+  })
+
+  function startEdit(id){
+    const data = readData(); const it = data.find(x=>x.id===id); if(!it) return
+    document.getElementById('company').value=it.company
+    document.getElementById('role').value=it.role
+    document.getElementById('link').value=it.link
+    document.getElementById('appliedDate').value=it.appliedDate
+    document.getElementById('deadline').value=it.deadline
+    document.getElementById('status').value=it.status
+    document.getElementById('notes').value=it.notes
+    editingId = id
+    window.scrollTo({top:0,behavior:'smooth'})
+  }
+
+  function doDelete(id){ if(!confirm('Delete this entry?')) return; let data = readData(); data = data.filter(x=>x.id!==id); saveData(data); render() }
+  function doDuplicate(id){ const data = readData(); const it = data.find(x=>x.id===id); if(!it) return; const copy = {...it,id:uid(),createdAt:new Date().toISOString()}; data.push(copy); saveData(data); render() }
+
+  // Export CSV
+  function toCsv(arr){ if(!arr.length) return '';
+    const headers = ['id','company','role','link','appliedDate','deadline','status','notes','createdAt','updatedAt']
+    const lines = [headers.join(',')]
+    arr.forEach(r=>{
+      const row = headers.map(h=> '"'+( (r[h]||'').toString().replace(/"/g,'""') )+'"')
+      lines.push(row.join(','))
+    })
+    return lines.join('\n')
+  }
+  exportBtn.addEventListener('click', ()=>{
+    const data = readData()
+    const csv = toCsv(data)
+    const blob = new Blob([csv],{type:'text/csv'})
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a'); a.href=url; a.download='job-applications.csv'; a.click(); URL.revokeObjectURL(url)
+  })
+
+  // Import CSV
+  importBtnTrigger.addEventListener('click', ()=> document.getElementById('importCsv').click())
+  importBtn.addEventListener('change', e=>{
+    const f = e.target.files[0]; if(!f) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      const text = reader.result; parseCsvAndMerge(text); e.target.value = ''
+    }
+    reader.readAsText(f)
+  })
+
+  function parseCsvAndMerge(text){
+    const lines = text.split(/\r?\n/).filter(Boolean)
+    const headers = lines.shift().split(',').map(h=>h.replace(/"/g,'').trim())
+    const data = readData()
+    lines.forEach(l=>{
+      // naive CSV parse
+      const parts = l.match(/(?:"([^"]*(?:""[^"]*)*)")|([^,]+)/g).map(s=> s.replace(/^"|"$/g,'').replace(/""/g,'"'))
+      const obj = {}
+      headers.forEach((h,i)=> obj[h]=parts[i]||'')
+      obj.id = obj.id || uid()
+      obj.createdAt = obj.createdAt || new Date().toISOString()
+      data.push(obj)
+    })
+    saveData(data); render()
+  }
+
+  // Clear all
+  clearAllBtn.addEventListener('click', ()=>{ if(!confirm('Clear ALL data from localStorage?')) return; localStorage.removeItem(STORAGE_KEY); render() })
+
+  // Search and filters
+  search.addEventListener('input', ()=>render())
+  filterStatus.addEventListener('change', ()=>render())
+
+  // Helper: seed with sample if empty (optional)
+  function seed(){ if(readData().length===0){ const sample = [
+    {id:uid(),company:'Google',role:'SWE Intern',link:'',appliedDate:'2025-07-05',deadline:'',status:'interview',notes:'Round 1 scheduled',createdAt:new Date().toISOString()},
+    {id:uid(),company:'Amazon',role:'SDE',link:'',appliedDate:'2025-07-02',deadline:'2025-08-01',status:'applied',notes:'Referral by friend',createdAt:new Date().toISOString()}
+  ]; saveData(sample)} }
+
+  // Minimal CSV parse helper
+  // Render initial
+  seed(); render()
+  </script>
+</body>
+</html>
+
